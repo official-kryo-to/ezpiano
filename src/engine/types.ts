@@ -4,6 +4,8 @@ export interface RawNote {
   start: number
   end: number
   velocity: number // 1..127
+  /** known from the source (the note colours in a video); audio transcription leaves it out */
+  hand?: Hand
 }
 
 export type Hand = 'R' | 'L'
@@ -21,7 +23,8 @@ export interface ArrangedNote {
 
 export type OutputMode = 'melody' | 'chords' | 'full'
 export type Difficulty = 'easy' | 'medium' | 'original'
-export type EngineKind = 'piano' | 'basic-pitch'
+/** where the notes came from: the piano model, Basic Pitch, or the picture of a falling-notes video */
+export type EngineKind = 'piano' | 'basic-pitch' | 'video'
 
 export interface ArrangeSettings {
   output: OutputMode

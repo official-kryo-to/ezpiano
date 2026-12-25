@@ -17,6 +17,8 @@ export interface RecentSong {
   noteCount: number
   /** the original recording, kept so it can be played in sync while practising */
   audio?: Blob
+  /** read from a video: the hand of every note, in order ('R' / 'L') */
+  hands?: string
   /** best Wait-for-me accuracy (0..1) per part, keyed by "difficulty:hands:part" */
   progress?: Record<string, number>
 }

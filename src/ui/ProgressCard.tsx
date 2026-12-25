@@ -1,11 +1,12 @@
 import { useEffect, useRef } from 'react'
 import { STAGES, type Progress, type StageId } from '../engine/client'
+import type { EngineKind } from '../engine/types'
 import { IconCheck } from './icons'
 
 interface Props {
   fileName: string
   progress: Progress | null
-  engine: 'piano' | 'basic-pitch'
+  engine: EngineKind
   error: string | null
   onCancel: () => void
   /** notes found so far (packed: pitch, start, end, velocity) */

@@ -480,7 +480,9 @@ export function arrange(raw: RawNote[], detected: BeatGrid, s: ArrangeSettings):
   })
 
   const all = raw.map(asBeats)
-  const melodySet = extractMelody(raw)
+  // a video tells which hand plays each note (by colour): take the tune from the right hand only
+  const handsKnown = raw.length > 0 && raw.every((n) => n.hand) && raw.some((n) => n.hand === 'R')
+  const melodySet = extractMelody(handsKnown ? raw.filter((n) => n.hand === 'R') : raw)
   const melody = all.filter((n) => n.src && melodySet.has(n.src))
   const rest = all.filter((n) => !(n.src && melodySet.has(n.src)))
   const totalBeats = Math.ceil(all.reduce((m, n) => Math.max(m, n.eb), 0))
@@ -489,6 +491,9 @@ export function arrange(raw: RawNote[], detected: BeatGrid, s: ArrangeSettings):
   let lh: BeatNote[] = []
   if (s.output === 'chords' || (s.output === 'full' && s.difficulty === 'easy')) {
     lh = chordAccompaniment(all, totalBeats, s.difficulty, beatsPerBar)
+  } else if (s.output === 'full' && handsKnown) {
+    rh = all.filter((n) => n.src?.hand === 'R')
+    lh = all.filter((n) => n.src?.hand !== 'R')
   } else if (s.output === 'full') {
     // inner voices close under the melody go to the right hand, everything else to the left
     const melodyAt = (b: number) => melody.find((m) => m.sb <= b + 0.05 && m.eb > b)
