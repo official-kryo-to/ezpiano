@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { buildResult, buildResultWithStages, prewarm, transcribeFile, type Progress } from './engine/client'
 import { midiFileName } from './engine/midi'
+import { analyzeTempo } from './engine/tempo'
 import { packNotes, unpackNotes } from './engine/transcribe'
 import type { BeatGrid, ConvertSettings, EngineKind, RawNote } from './engine/types'
 import { MAX_STORED_AUDIO, getRecent, loadSettings, saveRecent, saveSettings, updateRecent } from './lib/storage'
 import { midi } from './lib/midi'
+import { desktop, type UpdateState, type VideoSource } from './lib/desktop'
 import { keepAwake } from './lib/wakeLock'
 import { installComputerKeys } from './practice/keys'
 import { useMidiStatus } from './ui/KeyboardPanel'
@@ -12,6 +14,7 @@ import { Home } from './ui/Home'
 import { ProgressCard } from './ui/ProgressCard'
 import { ResultView } from './ui/ResultView'
 import { SettingsCard } from './ui/SettingsCard'
+import { VideoView, type VideoInput } from './ui/VideoView'
 import type { Result } from './engine/client'
 
 interface Song {
@@ -33,6 +36,7 @@ type Screen =
   | { kind: 'rearrange'; song: Song }
   | { kind: 'progress'; file: File; settings: ConvertSettings }
   | { kind: 'result'; song: Song; result: Result }
+  | { kind: 'video'; input: VideoInput }
 
 const titleOf = (fileName: string) => fileName.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim() || 'Untitled'
 
@@ -50,6 +54,15 @@ function download(bytes: Uint8Array, name: string) {
 /** Used by main.tsx: don't auto-reload for cross-origin isolation in the middle of a conversion. */
 export const busy = { current: false }
 
+/** Video songs keep their settings with the song; the defaults for the next recording keep an audio engine. */
+const remember = (s: ConvertSettings) => saveSettings(s.engine === 'video' ? { ...s, engine: loadSettings().engine } : s)
+
+/** Notes read from a video are exact already: skip the cleanup made for audio transcription (ghost notes, echoes). */
+const cacheOf = (engine: EngineKind, raw: RawNote[], cache?: { clean: RawNote[]; grid: BeatGrid }) =>
+  cache ?? (engine === 'video' ? { clean: raw, grid: analyzeTempo(raw) } : undefined)
+
+const withHands = (raw: RawNote[], hands?: string) => (hands && hands.length === raw.length ? raw.map((n, i) => ({ ...n, hand: hands[i] === 'L' ? ('L' as const) : ('R' as const) })) : raw)
+
 export default function App() {
   const [screen, setScreen] = useState<Screen>({ kind: 'home' })
   const [progress, setProgress] = useState<Progress | null>(null)
@@ -58,6 +71,14 @@ export default function App() {
   const abort = useRef<AbortController | null>(null)
   const [preview, setPreview] = useState<{ notes: Float32Array[]; duration: number }>({ notes: [], duration: 0 })
   const midiStatus = useMidiStatus()
+  const [update, setUpdate] = useState<UpdateState | null>(null)
+  const [version, setVersion] = useState('')
+
+  useEffect(() => {
+    if (!desktop) return
+    void desktop.info().then((i) => setVersion(i.version))
+    return desktop.onUpdate(setUpdate)
+  }, [])
 
   useEffect(() => installComputerKeys(), [])
   // load the model and decode the file while the user is choosing settings
@@ -68,26 +89,6 @@ export default function App() {
     void midi.reconnectIfAllowed()
   }, [])
 
-  // files shared from another app (Android) or opened with the installed app (desktop)
-  useEffect(() => {
-    if (new URLSearchParams(location.search).has('shared') && 'caches' in window) {
-      history.replaceState(null, '', location.pathname)
-      void (async () => {
-        const cache = await caches.open('ezpiano-share')
-        const res = await cache.match('shared-file')
-        if (!res) return
-        await cache.delete('shared-file')
-        const name = decodeURIComponent(res.headers.get('x-name') ?? 'Shared audio')
-        const blob = await res.blob()
-        setScreen({ kind: 'settings', file: new File([blob], name, { type: blob.type }) })
-      })()
-    }
-    const lq = (window as unknown as { launchQueue?: { setConsumer(fn: (p: { files?: { getFile(): Promise<File> }[] }) => void): void } }).launchQueue
-    lq?.setConsumer(async (params) => {
-      const handle = params.files?.[0]
-      if (handle) setScreen({ kind: 'settings', file: await handle.getFile() })
-    })
-  }, [])
   useEffect(() => {
     if (!toast) return
     const id = setTimeout(() => setToast(null), 3500)
@@ -118,7 +119,7 @@ export default function App() {
   }, [profile.id, fit, profile.file])
 
   const convert = async (file: File, settings: ConvertSettings) => {
-    saveSettings(settings)
+    remember(settings)
     setError(null)
     setProgress(null)
     setScreen({ kind: 'progress', file, settings })
@@ -163,23 +164,60 @@ export default function App() {
   const openRecent = async (id: string) => {
     const r = await getRecent(id)
     if (!r) return setToast('That song is no longer saved.')
-    const song: Song = { id: r.id, title: r.title, fileName: r.fileName, duration: r.duration, engine: r.engine, raw: unpackNotes(r.notes), settings: fit(r.settings), audio: r.audio, progress: r.progress ?? {} }
-    showResult(song, buildResult(song.raw, song.settings, song.title, undefined, profile.file))
+    const raw = withHands(unpackNotes(r.notes), r.hands)
+    const song: Song = { id: r.id, title: r.title, fileName: r.fileName, duration: r.duration, engine: r.engine, raw, settings: fit(r.settings), audio: r.audio, progress: r.progress ?? {} }
+    showResult(song, buildResult(song.raw, song.settings, song.title, cacheOf(song.engine, song.raw), profile.file))
+  }
+
+  /** Notes read from the picture of a video: straight to practice, all notes in the hands the video shows. */
+  const videoDone = async (r: { notes: RawNote[]; duration: number; audio: File | null; source: VideoSource }) => {
+    const title = r.source.title.replace(/[_]+/g, ' ').trim() || 'Video'
+    const fileName = r.source.name
+    const settings = fit({ ...loadSettings(), engine: 'video', output: 'full', difficulty: 'original' })
+    const cache = cacheOf('video', r.notes)
+    const result = buildResult(r.notes, settings, title, cache, profile.file)
+    const audio = r.audio && r.audio.size <= MAX_STORED_AUDIO ? r.audio : undefined
+    const song: Song = { id: `${Date.now()}`, title, fileName, duration: r.duration, engine: 'video', raw: r.notes, settings, audio, progress: {} }
+    await saveRecent({
+      id: song.id,
+      title,
+      fileName,
+      createdAt: Date.now(),
+      duration: r.duration,
+      engine: 'video',
+      settings,
+      notes: packNotes(r.notes),
+      hands: r.notes.map((n) => n.hand ?? 'R').join(''),
+      bpm: result.arrangement.grid.bpm,
+      noteCount: result.arrangement.notes.length,
+      audio,
+    }).catch(() => setToast('Could not save to Recent (storage is full or blocked).'))
+    showResult(song, result)
   }
 
   const downloadRecent = async (id: string) => {
     const r = await getRecent(id)
     if (!r) return
-    download(buildResult(unpackNotes(r.notes), fit(r.settings), r.title, undefined, profile.file).midi, midiFileName(`${r.title}.mid`, profile.short))
+    const raw = withHands(unpackNotes(r.notes), r.hands)
+    download(buildResult(raw, fit(r.settings), r.title, cacheOf(r.engine, raw), profile.file).midi, midiFileName(`${r.title}.mid`, profile.short))
   }
 
-  const engineLabel = (e: EngineKind) => (e === 'piano' ? 'Piano model' : 'Basic Pitch')
+  const engineLabel = (e: EngineKind) => (e === 'piano' ? 'Piano model' : e === 'video' ? 'Read from the video' : 'Basic Pitch')
 
   return (
     <div className="app">
+      {update?.state === 'ready' && (
+        <div className="update-banner" role="status">
+          <span>ezpiano {update.version} is ready.</span>
+          <button className="btn btn-secondary" onClick={() => void desktop?.installUpdate()}>
+            Restart to update
+          </button>
+        </div>
+      )}
       <header className="topbar">
         <div className="brand">
           ezpiano <small>recordings you can play</small>
+          {version && <span className="version">v{version}{update?.state === 'downloading' ? ` · updating ${update.percent}%` : ''}</span>}
         </div>
         {midiStatus.supported && (
           <button
@@ -194,7 +232,23 @@ export default function App() {
         )}
       </header>
 
-      {screen.kind === 'home' && <Home onFile={(file) => setScreen({ kind: 'settings', file })} onOpen={openRecent} onDownload={downloadRecent} />}
+      {screen.kind === 'home' && (
+        <Home
+          onFile={(file) => setScreen({ kind: 'settings', file })}
+          onOpen={openRecent}
+          onDownload={downloadRecent}
+          onVideo={desktop ? (input) => setScreen({ kind: 'video', input }) : undefined}
+        />
+      )}
+
+      {screen.kind === 'video' && (
+        <VideoView
+          input={screen.input}
+          onBack={() => setScreen({ kind: 'home' })}
+          onListen={(file) => setScreen({ kind: 'settings', file })}
+          onDone={(r) => void videoDone(r)}
+        />
+      )}
 
       {screen.kind === 'settings' && (
         <SettingsCard
@@ -215,7 +269,7 @@ export default function App() {
           onBack={() => showResult(screen.song, buildResult(screen.song.raw, screen.song.settings, screen.song.title, screen.song.cache, profile.file))}
           onConvert={(s) => {
             const settings = fit({ ...s, engine: screen.song.engine })
-            saveSettings(settings)
+            remember(settings)
             const song = { ...screen.song, settings }
             const result = buildResult(song.raw, settings, song.title, song.cache, profile.file)
             void updateRecent(song.id, { settings, noteCount: result.arrangement.notes.length, bpm: result.arrangement.grid.bpm })
@@ -264,7 +318,7 @@ export default function App() {
           }}
           onArrange={(patch) => {
             const settings = fit({ ...screen.song.settings, ...patch })
-            saveSettings(settings)
+            remember(settings)
             const song = { ...screen.song, settings }
             const result = buildResult(song.raw, settings, song.title, song.cache, profile.file)
             void updateRecent(song.id, { settings, noteCount: result.arrangement.notes.length, bpm: result.arrangement.grid.bpm })

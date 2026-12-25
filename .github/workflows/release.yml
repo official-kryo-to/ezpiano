@@ -1,0 +1,39 @@
+name: Release desktop app
+
+# Push a tag like v1.0.1 (after setting the same version in package.json) to build the Windows
+# installer and publish it as a GitHub Release. Installed copies of ezpiano find it and update themselves.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Build the video reader (Python -> pianovideo.exe)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy av pillow mido pyinstaller
+          python -m PyInstaller video/pianovideo.spec --noconfirm --distpath build/video --workpath build/pyinstaller
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+      - name: Build the installer and publish the release
+        run: npx electron-builder --win --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

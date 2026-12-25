@@ -8,3 +8,6 @@ dev-dist
 __pycache__
 *.pth
 *.fp32.onnx
+build/
+release/
+__pycache__/

@@ -1,29 +1,54 @@
 # ezpiano
 
-**Audio in, learnable MIDI out, practised with the keys lighting up on your keyboard.**
+**Audio or falling-notes video in, learnable MIDI out, practised with the keys lighting up on your keyboard.**
 
-Drop a recording (piano covers work best). ezpiano transcribes it in your browser with a piano-specific
-neural network, arranges it for two hands at the difficulty you pick, and gives you a `.mid` file built
-for your keyboard. Then practise it on the same page: notes fall onto the keyboard on screen and the real
+A Windows desktop app. Drop a recording (piano covers work best) and ezpiano transcribes it with a piano-specific
+neural network, or drop a falling-notes tutorial video and ezpiano reads the notes from the picture. Either way it arranges the notes for two hands at the difficulty you pick and gives you a `.mid` file built
+for your keyboard. Then practise it in the same window: notes fall onto the keyboard on screen and the real
 keys light up over USB, either in time ("Watch") or one chord at a time until you play it ("Wait for me").
 
 Built for the Yamaha EZ-220, and it also lights the keys on the Yamaha EZ-200, EZ-300 and EZ-310 and the
 Casio LK series. Any USB MIDI keyboard or digital piano works for Wait for me.
 
-Everything runs client-side. No upload, no server, no account. It is a static site (GitHub Pages) and an
-installable PWA.
+Everything runs on your PC. No upload, no server, no account.
+
+## Install
+
+Download `ezpiano-Setup-<version>.exe` from [Releases](https://github.com/official-kryo-to/ezpiano/releases/latest)
+and run it. It installs for your user (no admin rights), puts **ezpiano** on the Desktop and in the Start menu, and
+from then on **updates itself**: new versions download in the background and install when you restart the app.
+
+The installer is not code-signed, so Windows SmartScreen may say "Windows protected your PC" the first time:
+click **More info**, then **Run anyway**.
+
+## Video to MIDI (by the picture)
+
+For tutorial videos with coloured bars falling onto a drawn piano. Instead of listening, ezpiano reads what you see,
+so every note, its exact timing and its hand (from the bar colour) come straight from the video.
+
+1. On the home screen choose **Choose video**, drop a video file (MP4, WEBM, MKV, MOV), or paste a **YouTube link**
+   (saved to this PC with [yt-dlp](https://github.com/yt-dlp/yt-dlp), which ezpiano fetches on first use and keeps
+   up to date).
+2. ezpiano finds the piano in the picture and draws guide lines on it: red on black keys, blue on white keys,
+   yellow around the keyboard. Lines off? Drag the yellow ones, fix the first / last key or the octave, and press
+   **Read the notes again**.
+3. The notes are read twice, from the **falling bars** (stacked over all frames, which gives timing finer than
+   the frame rate) and from the **lit keys**, and the two readings are combined. ezpiano says how well they agree.
+4. **Practise it** opens the usual practice screen, set to *Original* and *Full* so you get the video's notes in
+   the video's hands. Easy / Medium, Melody / Chords, transpose and the keyboard range all work as for recordings.
+   The video's sound is kept, so **Sound: Recording** plays the real song while you practise.
+5. **Use the sound instead** sends the video's sound through the audio model, for videos without falling notes.
+
+The reader is `video/detector.py` (Python, NumPy, PyAV), bundled as `pianovideo.exe` and run by the app in the
+background (`video/pianovideo.py serve`, JSON lines on stdin / stdout).
 
 ## How to use it
 
-1. Open the site and drop an audio file (MP3, WAV, M4A, FLAC or a recording), or choose one. No file?
-   - **Find a song and let ezpiano listen** (Chrome / Edge on a computer): search opens in a new tab; play
-     the video there, press **Listen to a tab**, pick that tab and turn on "Also share tab audio".
+1. Drop an audio file (MP3, WAV, M4A, FLAC or a recording), or choose one. No file?
+   - **Find a song and let ezpiano listen**: search opens in your browser; press **Listen to this computer**
+     and play the song there. ezpiano records what the PC plays, in real time, on this PC only.
    - **Record with the microphone**: play the song on a speaker nearby, or play it yourself.
-   - **Share from another app** (Android, installed app): Share → ezpiano on any audio file. On a computer,
-     the installed app can open audio files directly ("Open with").
-
-   ezpiano does not download from YouTube or other sites: a static site can't, and their terms don't allow it.
-   Listening to a tab records what plays, in real time, on your device only.
+   - A falling-notes video? See [Video to MIDI](#video-to-midi-by-the-picture).
 2. Pick the settings and press **Convert**:
    - **Output**: Melody only / Melody + simple chords (default) / Full transcription
    - **Difficulty** (default Easy):
@@ -69,10 +94,8 @@ ezpiano picks a profile from the USB device name; you can override it under **Ke
 
 ## Practising with your keyboard
 
-1. Connect the keyboard's USB port (on the EZ-220: **USB TO HOST**) to your computer or Android phone.
-2. Open ezpiano in **Chrome or Edge** (Web MIDI). Safari on iPhone and iPad has no Web MIDI, so the keyboard panel
-   is replaced by a short note there; converting and downloading still work.
-3. Press **Connect keyboard** (in the header or the Keyboard panel) and allow MIDI access once. Next time ezpiano
+1. Connect the keyboard's USB port (on the EZ-220: **USB TO HOST**) to your computer.
+2. Press **Connect keyboard** (in the header or the Keyboard panel) and allow MIDI access once. Next time ezpiano
    reconnects by itself.
 4. Choose a mode and hands:
    - **Watch**: the song plays and the keys light up in time.
@@ -138,8 +161,8 @@ audio file
   -> @tonejs/midi writer
 ```
 
-The UI thread never runs the model. GitHub Pages can't send the COOP/COEP headers that WebAssembly threads need,
-so the service worker adds them to the page it serves. After the first load the page is cross-origin isolated
+The UI thread never runs the model. The desktop app serves the page on `app://ezpiano/` with the COOP/COEP
+headers that WebAssembly threads need (`electron/main.cjs`), so the page is cross-origin isolated
 and conversion uses several CPU cores.
 
 ## Quality on pop piano covers
@@ -207,8 +230,7 @@ Reproduce with `scripts/devset/` (prep, render, `eval.ts`).
 - It quantizes weights to int8 per output channel. This is weight-only: activations stay float32.
 - It checks parity against PyTorch.
 
-Result: **20.8 MB** (the original checkpoint is 172 MB), loaded lazily on the first conversion and cached by the
-service worker (CacheFirst, not precached).
+Result: **20.8 MB** (the original checkpoint is 172 MB), shipped with the app and loaded on the first conversion.
 
 - Weights: **CC BY 4.0**, Zenodo record [4034264](https://zenodo.org/records/4034264).
 - Model code and the post-processing ported to `src/engine/kong.ts`: **MIT**, [piano_transcription_inference](https://github.com/qiuqiangkong/piano_transcription_inference).
@@ -256,7 +278,7 @@ Tried and rejected because they cost accuracy:
 Batching windows and parallel branch execution gave no speed-up in WebAssembly.
 
 **Speed:** about 5 s of compute per 10 s window on 4 CPU threads (WebAssembly; measured in Node). That is roughly
-2 to 3 minutes for a 3-minute song on a laptop. Without cross-origin isolation (first visit, Safari) it runs
+2 to 3 minutes for a 3-minute song on a laptop. Without cross-origin isolation it would run
 single-threaded, about 3x slower.
 
 **WebGPU:** used when a real GPU is present. It was tested with a software GPU adapter and gives the same result
@@ -269,11 +291,14 @@ adapters are skipped. Speed on real GPUs was not measured here. `?gpu=off` in th
 
 ```bash
 npm install
-npm run dev        # http://localhost:5173 (dev server sends the isolation headers too)
+pip install numpy av pillow mido pyinstaller   # for the video reader
+npm run desktop    # build the page and open the desktop app (runs video/pianovideo.py with your Python)
+npm run dev        # the page alone at http://localhost:5173, without the desktop features
 npm test           # vitest: converts tests/fixtures/ode-to-joy-8s.wav with the real model and checks the MIDI
 npm run build      # type-check + production build into dist/
-npm run preview    # serve the build with the service worker
-npm run icons      # re-render PWA icons from public/icon.svg (needs Playwright)
+npm run build:video  # video/pianovideo.py -> build/video/pianovideo/pianovideo.exe (PyInstaller)
+npm run dist       # everything, then the installer in release/
+python video/tests/score_detector.py   # scores the video reader on generated falling-notes videos
 ```
 
 ### Re-export the model
@@ -307,24 +332,21 @@ pip install mir_eval && python scripts/benchmark_eval.py <clips-dir> <out-dir>
 
 `<clips-dir>` holds `name.wav` + `name.notes.json` pairs (`[{pitch, start, end, end_pedal}]`).
 
-## Deploy
+## Release a new version
 
-- **GitHub Pages**: `.github/workflows/deploy.yml` builds on every push to `main` with
-  `BASE_PATH=/<repo>/`. In *Settings → Pages* choose *GitHub Actions*. If deploys from `main` are rejected, add
-  `main` under *Settings → Environments → github-pages → Deployment branches*.
-- **Anywhere else** (Netlify, Vercel, Cloudflare Pages): build `npm run build`, output `dist`. `BASE_PATH`
-  defaults to `/`.
+Installed copies update themselves from this repository's GitHub Releases:
 
-No file in the repo is over 100 MB (the largest is the 20.8 MB model). The WebAssembly runtime (15 MB, or 29 MB for
-the WebGPU build) is downloaded on the first conversion and cached.
+1. Set the new version in `package.json` (for example `1.0.1`) and commit it.
+2. Tag and push: `git tag v1.0.1 && git push origin main v1.0.1`.
+3. `.github/workflows/release.yml` builds the video reader, the site and the installer on Windows and publishes
+   `ezpiano-Setup-1.0.1.exe` with `latest.yml` as a release.
+4. Running copies check at start and every 4 hours, download the update in the background, show
+   **Restart to update**, and install it on the next quit at the latest.
 
-## Install as an app
-
-- **Android (Chrome)**: menu ⋮ → *Install app*.
-- **iPhone/iPad (Safari)**: Share → *Add to Home Screen*. Keyboard lights are not available on iOS.
-- **Desktop (Chrome/Edge)**: install icon in the address bar.
+To build an installer by hand: `npm run dist` (output in `release/`).
 
 ## Stack
 
-React 19, TypeScript, Vite 8, vite-plugin-pwa (Workbox, injectManifest), onnxruntime-web, @tonejs/midi,
-@spotify/basic-pitch, smplr (in-app piano sound), idb-keyval, Inter (self-hosted). Plain CSS with design tokens.
+Electron, electron-builder (NSIS) and electron-updater (GitHub Releases), React 19, TypeScript, Vite 8,
+onnxruntime-web, @tonejs/midi, @spotify/basic-pitch, smplr (in-app piano sound), idb-keyval, Inter (self-hosted).
+Plain CSS with design tokens. Video reader: Python, NumPy, PyAV, PyInstaller; YouTube via yt-dlp.

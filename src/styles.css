@@ -1434,3 +1434,75 @@ select {
   border: 1px solid var(--line);
   background: rgba(0, 0, 0, 0.25);
 }
+
+/* ---------- desktop: video to MIDI ---------- */
+.video-preview {
+  display: block;
+  width: 100%;
+  border-radius: var(--r);
+  background: #050608;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.empty-preview {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  cursor: default;
+}
+
+.video-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  margin-top: var(--s2);
+}
+
+.video-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.notice.ok {
+  border-color: rgba(127, 209, 168, 0.35);
+  color: #c4ead6;
+}
+
+.bar.indeterminate > div {
+  animation: indeterminate 1.4s var(--ease) infinite;
+}
+
+@keyframes indeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+.video-way .find {
+  margin-top: 0;
+}
+
+.update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  padding: 8px var(--s2);
+  font-size: var(--fs-sm);
+  background: rgba(143, 179, 255, 0.12);
+  border-bottom: 1px solid rgba(143, 179, 255, 0.25);
+}
+
+.topbar .version {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+

@@ -1,3 +1,4 @@
+import { desktop } from '../lib/desktop'
 import { useEffect, useRef, useState } from 'react'
 import { fmtTime } from './controls'
 
@@ -112,7 +113,7 @@ export function Recorder({ source, onDone, onCancel }: { source: RecordSource; o
   return (
     <section className="card glass recorder" aria-live="polite">
       <div className="card-head">
-        <h2>{source === 'tab' ? 'Listening to a tab' : 'Recording'}</h2>
+        <h2>{source === 'tab' ? (desktop ? 'Listening to this computer' : 'Listening to a tab') : 'Recording'}</h2>
         <button
           className="btn btn-ghost"
           onClick={() => {
@@ -124,7 +125,11 @@ export function Recorder({ source, onDone, onCancel }: { source: RecordSource; o
           Cancel
         </button>
       </div>
-      {state === 'starting' && <p className="muted">{source === 'tab' ? 'Pick the tab that plays the song and turn on "Also share tab audio".' : 'Allow the microphone…'}</p>}
+      {state === 'starting' && (
+        <p className="muted">
+          {source === 'tab' ? (desktop ? 'Starting…' : 'Pick the tab that plays the song and turn on "Also share tab audio".') : 'Allow the microphone…'}
+        </p>
+      )}
       {state === 'error' && <p className="notice err">{error}</p>}
       {state === 'recording' && (
         <>
@@ -137,7 +142,9 @@ export function Recorder({ source, onDone, onCancel }: { source: RecordSource; o
           </div>
           <p className="muted" style={{ marginTop: 12 }}>
             {source === 'tab'
-              ? 'Play the song from the start in the other tab. Press Done when it ends (or close that tab).'
+              ? desktop
+                ? 'Play the song from the start in your browser or music app. Everything this PC plays is recorded, so keep other sounds off. Press Done when it ends.'
+                : 'Play the song from the start in the other tab. Press Done when it ends (or close that tab).'
               : 'Play the song near the microphone, or play it yourself. Quiet rooms work best.'}
           </p>
           <div className="actions">

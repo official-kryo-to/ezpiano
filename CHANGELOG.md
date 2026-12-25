@@ -2,7 +2,19 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.0.0] - 2026-12-25
+
+### Added
+- Windows desktop app (Electron) with an installer that adds a Desktop shortcut, and automatic updates from GitHub Releases ("Restart to update").
+- Video to MIDI by the picture: reads falling-notes tutorial videos (falling bars and lit keys, combined), keeps both hands from the note colours, with draggable guide lines to fix the keyboard position. Bundled Python video reader (`video/`).
+- YouTube links for Video to MIDI, downloaded with an always up-to-date yt-dlp; the picture and the sound are kept, so practice can play the real song.
+- "Use the sound instead": any video's sound through the audio model.
+- "Listen to this computer": records what the PC plays (replaces listening to a browser tab).
+
+### Removed
+- The GitHub Pages website, the service worker and the PWA install (share target, file handler).
+
+## [Unreleased before 1.0.0]
 
 ### Added
 - Audio to MIDI converter: drop or pick an MP3, WAV, M4A or FLAC file and get a two-hand `.mid` built for the Yamaha EZ-220.
