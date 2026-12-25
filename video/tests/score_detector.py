@@ -17,12 +17,13 @@ CASES = {
     "61 keys, margins": dict(first=36, last=96, margin=60),
     "360p": dict(size=(640, 360), speed=140),
     "notes rise": dict(speed=-260, lit=True),
+    "letters on the bars": dict(first=36, last=84, letters=True),
 }
 
 
 
 def run(name, options, out):
-    low, high = (36, 95) if options.get("first") else (21, 107)
+    low, high = (36, options["last"] - 1) if options.get("first") else (21, 107)
     song = mv.random_song(40, seed=3, low=low, high=high)
     path = out / (name.replace(" ", "_").replace("+", "and") + ".mp4")
     if not path.exists():

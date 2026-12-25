@@ -3,6 +3,7 @@ import random
 
 import av
 import numpy as np
+from PIL import Image, ImageDraw, ImageFont
 
 import detector as d
 
@@ -33,7 +34,7 @@ def random_song(seconds=40, seed=1, low=24, high=103):
 
 
 def render(path, notes, seconds, fps=30, size=(1280, 720), first=21, last=108, lit=True,
-           black_shade=0.62, glow=False, speed=260, title=2.0, texture=False, margin=0):
+           black_shade=0.62, glow=False, speed=260, title=2.0, texture=False, margin=0, letters=False):
     w, h = size
     top = int(h * 0.74)
     kb = d.Keyboard(margin, w - margin, top, top + int((h - top) * 0.62), h - 4, first, last)
@@ -48,6 +49,20 @@ def render(path, notes, seconds, fps=30, size=(1280, 720), first=21, last=108, l
         if k % 12 in (0, 5):
             x = int(kb.center(k) - ww / 2)
             base[:top, max(0, x)] = 70
+
+    fonts = {b: ImageFont.load_default(size=int(ww * (0.55 if b else 1.05))) for b in (False, True)}
+
+    def draw_letter(img, n, y1):
+        """The note name at the start of the bar, white with a dark outline."""
+        name = "C C# D Eb E F F# G Ab A Bb B".split()[n.midi % 12]
+        x, y = int(kb.center(n.midi) - 1.5 * ww), int(y1 - 2 * ww)  # only a patch around it, that is quick
+        x0, y0, x1, y1 = max(0, x), max(0, y), min(w, int(x + 3 * ww)), min(top, int(y1 + ww))
+        if y1 <= y0:
+            return
+        pic = Image.fromarray(np.clip(img[y0:y1, x0:x1], 0, 255).astype(np.uint8))
+        ImageDraw.Draw(pic).text((kb.center(n.midi) - x0, y + 2 * ww - 3 - y0), name, font=fonts[d.is_black(n.midi)],
+                                 anchor="md", fill="white", stroke_width=max(1, int(ww * 0.07)), stroke_fill=(50, 55, 65))
+        img[y0:y1, x0:x1] = np.asarray(pic)
 
     def key_rect(k):
         c = kb.center(k)
@@ -93,6 +108,8 @@ def render(path, notes, seconds, fps=30, size=(1280, 720), first=21, last=108, l
                     img[y0:y1, a + 1:b - 1] = color
                     if y1 - y0 > 4:
                         img[y0:y0 + 1, a + 1:b - 1] = img[max(y0, y1 - 1):y1, a + 1:b - 1] = color * 0.5
+                    if letters:
+                        draw_letter(img, n, top - (n.start - t) * speed)
             on = {n.midi for n in notes if n.start <= t < n.end}
             if glow:
                 for k in on:
