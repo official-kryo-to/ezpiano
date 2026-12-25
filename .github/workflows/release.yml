@@ -14,9 +14,9 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
       - name: Build the video reader (Python -> pianovideo.exe)
@@ -25,7 +25,7 @@ jobs:
           python -m pip install numpy av pillow mido pyinstaller
           python -m PyInstaller video/pianovideo.spec --noconfirm --distpath build/video --workpath build/pyinstaller
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -33,7 +33,17 @@ jobs:
       - run: npm test
       - run: npm run build
 
-      - name: Build the installer and publish the release
+      # One draft release up front: electron-builder uploads its files in parallel, and if none exists yet
+      # each upload creates its own release.
+      - name: Create the draft release
+        run: gh release create "$env:GITHUB_REF_NAME" --draft --title "ezpiano $env:GITHUB_REF_NAME" --notes "See CHANGELOG.md for what changed."
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build the installer and upload it
         run: npx electron-builder --win --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish the release (installed apps update from it)
+        run: gh release edit "$env:GITHUB_REF_NAME" --draft=false --latest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
