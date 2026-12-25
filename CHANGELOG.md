@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.1.0] - 2026-12-25
 
 ### Added
 - Recent shows where each song came from (Piano model, Basic Pitch, Read from the video), with search, sorting, and Undo after removing a song.
