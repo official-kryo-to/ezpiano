@@ -111,7 +111,7 @@ export function Recorder({ source, onDone, onCancel }: { source: RecordSource; o
   const stop = () => rec.current?.state === 'recording' && rec.current.stop()
 
   return (
-    <section className="card glass recorder" aria-live="polite">
+    <section className="card recorder" aria-live="polite">
       <div className="card-head">
         <h2>{source === 'tab' ? (desktop ? 'Listening to this computer' : 'Listening to a tab') : 'Recording'}</h2>
         <button

@@ -70,7 +70,9 @@ export const VIDEO_FILE = /\.(mp4|webm|mkv|mov|avi|m4v)$/i
 /** Electron's error text for a rejected invoke is "Error invoking remote method 'x': Error: <message>". */
 export function cleanError(e: unknown): string {
   const text = e instanceof Error ? e.message : String(e)
-  return text.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+  const message = text.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+  if (/Invalid data found|moov atom not found/i.test(message)) return 'This file is damaged, or it is not a video. Try MP4, WEBM or MKV.'
+  return message
 }
 
 /** A file made by the desktop app (extracted or downloaded sound) as a File the page can use. */

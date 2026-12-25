@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 
 interface SegOption<T extends string> {
   value: T
@@ -67,4 +67,22 @@ export function Toggle({ label, checked, onChange, hint }: { label: ReactNode; c
 export const fmtTime = (s: number) => {
   const t = Math.max(0, s)
   return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
+}
+
+/** True while the About window is open, so shortcuts for the screen behind it stay quiet. */
+export const dialogOpen = () => !!document.querySelector('dialog[open]')
+
+/** Esc goes back, unless a text field or a dialog wants the key. */
+export function useEscape(fn: () => void, enabled = true) {
+  const latest = useRef(fn)
+  latest.current = fn
+  useEffect(() => {
+    if (!enabled) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || dialogOpen()) return
+      latest.current()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [enabled])
 }

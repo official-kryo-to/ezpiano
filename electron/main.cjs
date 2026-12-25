@@ -65,6 +65,9 @@ function createWindow() {
     minHeight: 560,
     backgroundColor: '#0c0d10',
     autoHideMenuBar: true,
+    // the page draws the title bar (.topbar); Windows adds its own minimise, maximise and close buttons
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#0c0d10', symbolColor: '#a9adb8', height: 47 },
     title: 'ezpiano',
     icon: path.join(__dirname, 'assets', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true },

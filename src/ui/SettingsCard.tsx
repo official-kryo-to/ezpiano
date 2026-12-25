@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { ConvertSettings, Difficulty, EngineKind, OutputMode } from '../engine/types'
-import { Segmented, Toggle, fmtTime } from './controls'
+import { Segmented, Toggle, fmtTime, useEscape } from './controls'
 import { IconBack, IconMusic } from './icons'
 import { KeyboardModelSelect } from './KeyboardPanel'
 
@@ -30,9 +30,11 @@ export function SettingsCard({ fileName, duration, initial, instant, onBack, onC
   const [s, setS] = useState<ConvertSettings>(initial)
   const set = <K extends keyof ConvertSettings>(k: K, v: ConvertSettings[K]) => setS((p) => ({ ...p, [k]: v }))
 
+  useEscape(onBack)
+
   return (
     <main className="page">
-      <section className="card glass">
+      <section className="card">
         <div className="card-head">
           <h2>{instant ? 'Change the arrangement' : 'Conversion settings'}</h2>
           <button className="btn btn-ghost" onClick={onBack}>
