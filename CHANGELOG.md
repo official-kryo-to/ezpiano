@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- Video to MIDI: a long note is no longer read as a very short one plus the rest when the video prints note names on the bars. Songs read before this need to be read again.
+
 ## [1.1.0] - 2026-12-25
 
 ### Added

@@ -593,6 +593,42 @@ def _agreement(falling, lights):
     return 2 * matched / (len(falling) + len(lights)), offset
 
 
+def _join_letters(falling, lights, offset, reach):
+    """Undo cuts made by note names printed at the start of the bars.
+
+    The dark outline of a big letter looks like the gap between two notes: one long
+    note becomes a very short one and the rest. The key itself tells them apart, it
+    stays lit through a letter. reach = how long a letter can be, in seconds.
+    """
+    by_key, lit = {}, {}
+    for n in falling:
+        by_key.setdefault(n.midi, []).append(n)
+    for m in lights:
+        lit.setdefault(m.midi, []).append(m)
+    letters, repeats = [], 0
+    for midi, bars in by_key.items():
+        for one, two in zip(bars, bars[1:]):
+            if two.start - one.end > 0.03 or two.start - one.start > reach:
+                continue
+            t = two.start + offset
+            if any(m.start < t - 0.04 and m.end > t + 0.04 for m in lit.get(midi, [])):
+                letters.append((one, two))
+            else:
+                repeats += 1
+    # Real quick repeats can keep the key lit too, but not all over the video.
+    if len(letters) < max(8, 0.05 * len(falling), 2 * repeats):
+        return falling
+    joined, into = set(), {}
+    for one, two in letters:
+        first = into.get(id(one), one)
+        if two.start - first.start > reach:
+            continue  # the letter is behind us
+        first.end = two.end
+        into[id(two)] = first
+        joined.add(id(two))
+    return [n for n in falling if id(n) not in joined]
+
+
 def _combine(falling, lights, offset, frame=1 / 30):
     """Falling bars give the timing, lit keys confirm them and fill in gaps."""
     slack, quick = max(0.025, 0.9 * frame), frame < 0.021
@@ -726,6 +762,9 @@ class VideoReader:
         lights = notes_from_lights(scan, kb)
         falling = notes_from_falling(scan, kb)
         agreement, offset = _agreement(falling, lights)
+        if speed and lights:
+            falling = _join_letters(falling, lights, offset, min(0.25, kb.white_width / abs(speed)))
+            agreement, offset = _agreement(falling, lights)
         if method == "lights" or (method == "auto" and not falling):
             notes, used = lights, "lit keys"
         elif method == "falling" or agreement < 0.55:
