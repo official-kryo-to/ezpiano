@@ -2,11 +2,11 @@
  * Video to MIDI, by the picture: finds the drawn piano in a falling-notes video, lets you check the
  * guide lines, and reads the notes from the falling bars and the lit keys (the Python video reader).
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RawNote } from '../engine/types'
 import { cleanError, desktop, fileFromPath, type OpenedVideo, type ReadNotes, type VideoKeyboard, type VideoSource } from '../lib/desktop'
-import { fmtTime } from './controls'
-import { IconBack } from './icons'
+import { fmtTime, useEscape } from './controls'
+import { IconBack, IconCheck, IconX } from './icons'
 
 /** A video on this PC, or a YouTube link to download first. */
 export type VideoInput = VideoSource | { url: string }
@@ -18,6 +18,8 @@ interface Props {
   /** use the sound of the video with the audio model instead */
   onListen: (file: File) => void
   onBack: () => void
+  /** start over with the same video after it could not be opened */
+  onRetry: () => void
 }
 
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
@@ -39,9 +41,17 @@ function keyCenter(kb: VideoKeyboard, m: number) {
 }
 
 type Edge = 'left' | 'right' | 'top' | 'split'
+const EDGES: { edge: Edge; tag: string; label: string }[] = [
+  { edge: 'top', tag: 'Top of the keys', label: 'Top of the keys' },
+  { edge: 'split', tag: 'End of the black keys', label: 'Lower end of the black keys' },
+  { edge: 'left', tag: 'Left', label: 'Left end of the piano' },
+  { edge: 'right', tag: 'Right', label: 'Right end of the piano' },
+]
+/** how far the left and right lines stick out above the keys, for their tags */
+const TAG = 30
 type Phase = 'downloading' | 'opening' | 'reading' | 'ready'
 
-export function VideoView({ input, onDone, onListen, onBack }: Props) {
+export function VideoView({ input, onDone, onListen, onBack, onRetry }: Props) {
   const [source, setSource] = useState<VideoSource | null>('url' in input ? null : input)
   const [video, setVideo] = useState<OpenedVideo | null>(null)
   const [stageText, setStageText] = useState<string | null>(null)
@@ -55,7 +65,9 @@ export function VideoView({ input, onDone, onListen, onBack }: Props) {
   const [audio, setAudio] = useState<File | null | undefined>(undefined) // undefined while it is being copied
   const canvas = useRef<HTMLCanvasElement>(null)
   const image = useRef<HTMLImageElement | null>(null)
-  const drag = useRef<Edge | null>(null)
+  const stage = useRef<HTMLDivElement>(null)
+  const [box, setBox] = useState({ w: 0, h: 0 })
+  const [dragging, setDragging] = useState<Edge | null>(null)
 
   const read = useCallback(async (k: VideoKeyboard) => {
     setPhase('reading')
@@ -108,7 +120,7 @@ export function VideoView({ input, onDone, onListen, onBack }: Props) {
         if (v.found) await read(v.keyboard)
         else {
           setPhase('ready')
-          setHint("I could not find the piano by myself. Drag the yellow lines onto it, then press 'Read the notes'.")
+          setHint("I could not find the piano by myself. Drag the yellow lines onto it, then press \"Read the notes\".")
         }
       } catch (e) {
         if (!alive) return
@@ -123,93 +135,51 @@ export function VideoView({ input, onDone, onListen, onBack }: Props) {
     }
   }, [input, read])
 
-  /* ---- the picture with the guide lines ---- */
+  /* ---- the picture, as large as the window allows, with the guide lines ---- */
 
-  const draw = useCallback(() => {
+  useLayoutEffect(() => {
+    const el = stage.current!
+    const ro = new ResizeObserver(([e]) => setBox({ w: e.contentRect.width, h: e.contentRect.height }))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  /** screen pixels per video pixel */
+  const k = video ? Math.min(box.w / video.width, box.h / video.height) : 0
+
+  useEffect(() => {
     const c = canvas.current
     const img = image.current
-    if (!c || !img || !video || !kb) return
-    const w = c.clientWidth
-    const k = w / video.width
+    if (!c || !img || !video || !kb || k <= 0) return
+    const w = video.width * k
     const h = video.height * k
     const dpr = window.devicePixelRatio || 1
     c.width = Math.round(w * dpr)
     c.height = Math.round(h * dpr)
-    c.style.height = `${h}px`
     const g = c.getContext('2d')!
     g.setTransform(dpr, 0, 0, dpr, 0, 0)
     g.drawImage(img, 0, 0, w, h)
-    g.lineWidth = 1
+    g.lineWidth = 1.5
     for (let m = kb.first; m <= kb.last; m++) {
       const x = keyCenter(kb, m) * k
       g.strokeStyle = isBlack(m) ? '#ff4d5e' : '#2f7bff'
       g.beginPath()
-      if (isBlack(m)) {
-        g.moveTo(x, kb.top * k)
-        g.lineTo(x, kb.split * k)
-      } else {
-        g.moveTo(x, kb.split * k)
-        g.lineTo(x, kb.bottom * k)
-      }
+      g.moveTo(x, (isBlack(m) ? kb.top : kb.split) * k)
+      g.lineTo(x, (isBlack(m) ? kb.split : kb.bottom) * k)
       g.stroke()
     }
-    const x0 = Math.max(1, kb.left * k)
-    const x1 = Math.min(w - 1, kb.right * k)
-    g.strokeStyle = '#ffd23f'
-    g.lineWidth = 2
-    g.beginPath()
-    g.moveTo(x0, kb.top * k)
-    g.lineTo(x0, kb.bottom * k)
-    g.moveTo(x1, kb.top * k)
-    g.lineTo(x1, kb.bottom * k)
-    g.moveTo(x0, kb.top * k)
-    g.lineTo(x1, kb.top * k)
-    g.moveTo(x0, kb.split * k)
-    g.lineTo(x1, kb.split * k)
-    g.stroke()
-  }, [video, kb])
-
-  useEffect(() => {
-    draw()
-    window.addEventListener('resize', draw)
-    return () => window.removeEventListener('resize', draw)
-  }, [draw])
+  }, [video, kb, k])
 
   const changeKb = (next: VideoKeyboard) => {
     setKb(next)
     if (result) setStale(true)
   }
 
-  const scale = () => (canvas.current && video ? canvas.current.clientWidth / video.width : 1)
-  const pointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const r = e.currentTarget.getBoundingClientRect()
-    return { x: e.clientX - r.left, y: e.clientY - r.top }
-  }
-
-  const onDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!kb || phase !== 'ready') return
-    const { x, y } = pointer(e)
-    const k = scale()
-    const near: Record<Edge, number> = {
-      left: Math.abs(x - kb.left * k),
-      right: Math.abs(x - kb.right * k),
-      top: Math.abs(y - kb.top * k),
-      split: Math.abs(y - kb.split * k),
-    }
-    const edge = (Object.keys(near) as Edge[]).reduce((a, b) => (near[b] < near[a] ? b : a))
-    if (near[edge] < 12) {
-      drag.current = edge
-      e.currentTarget.setPointerCapture(e.pointerId)
-    }
-  }
-
-  const onMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const edge = drag.current
-    if (!edge || !kb || !video) return
-    const { x: px, y: py } = pointer(e)
-    const k = scale()
-    const x = Math.min(Math.max(px / k, 0), video.width)
-    const y = Math.round(Math.min(Math.max(py / k, 0), video.height - 1))
+  /** Put one line at a place in the video (in video pixels), kept in a sensible order. */
+  const moveEdge = (edge: Edge, to: number) => {
+    if (!kb || !video) return
+    const x = Math.min(Math.max(to, 0), video.width)
+    const y = Math.round(Math.min(Math.max(to, 0), video.height - 1))
     const next = { ...kb }
     if (edge === 'left') next.left = Math.min(x, kb.right - 100)
     else if (edge === 'right') next.right = Math.max(x, kb.left + 100)
@@ -218,7 +188,53 @@ export function VideoView({ input, onDone, onListen, onBack }: Props) {
       next.split = Math.min(Math.max(y, kb.top + 8), video.height - 6)
       next.bottom = Math.max(kb.bottom, next.split + 5)
     }
-    changeKb(next)
+    if (next[edge] !== kb[edge]) changeKb(next)
+  }
+
+  const guide = ({ edge, tag, label }: (typeof EDGES)[number]) => {
+    if (!kb || !video) return null
+    const upright = edge === 'left' || edge === 'right'
+    const w = video.width * k
+    const at = kb[edge] * k
+    const x0 = Math.max(1, kb.left * k)
+    const x1 = Math.min(w - 1, kb.right * k)
+    const top = Math.max(0, kb.top * k - TAG)
+    return (
+      <div
+        key={edge}
+        className={`guide ${edge} ${upright ? 'upright' : 'level'} ${dragging === edge ? 'dragging' : ''}`}
+        style={upright ? { left: Math.min(Math.max(at, 1), w - 1), top, height: kb.bottom * k - top } : { top: at, left: x0, width: x1 - x0 }}
+        role="slider"
+        tabIndex={busy ? -1 : 0}
+        aria-disabled={busy}
+        aria-label={label}
+        aria-orientation={upright ? 'horizontal' : 'vertical'}
+        aria-valuemin={0}
+        aria-valuemax={upright ? video.width : video.height}
+        aria-valuenow={Math.round(kb[edge])}
+        onPointerDown={(e) => {
+          if (busy || e.button !== 0) return
+          e.currentTarget.setPointerCapture(e.pointerId)
+          setDragging(edge)
+        }}
+        onPointerMove={(e) => {
+          if (dragging !== edge) return
+          const r = canvas.current!.getBoundingClientRect()
+          moveEdge(edge, (upright ? e.clientX - r.left : e.clientY - r.top) / k)
+        }}
+        onPointerUp={() => setDragging(null)}
+        onPointerCancel={() => setDragging(null)}
+        onLostPointerCapture={() => setDragging(null)}
+        onKeyDown={(e) => {
+          const dir = e.key === (upright ? 'ArrowRight' : 'ArrowDown') ? 1 : e.key === (upright ? 'ArrowLeft' : 'ArrowUp') ? -1 : 0
+          if (!dir || busy) return
+          e.preventDefault()
+          moveEdge(edge, kb[edge] + dir * (e.shiftKey ? 10 : 1))
+        }}
+      >
+        <span className="guide-tag">{tag}</span>
+      </div>
+    )
   }
 
   /** The picture stays the same, so notes already read can move along without reading again. */
@@ -237,149 +253,223 @@ export function VideoView({ input, onDone, onListen, onBack }: Props) {
   const busy = phase !== 'ready'
   const pct = progress == null ? null : Math.round(progress * 100)
   const hands = result ? new Set(result.notes.map((n) => n[4])).size : 0
+  const agreement = result ? Math.round(result.agreement * 100) : 0
+  const both = !!result?.method.includes('+')
+  useEscape(onBack, !busy)
+
+  type Step = { label: string; state: 'done' | 'active' | 'failed' | ''; detail?: string }
+  const failed = !!error && !busy
+  const steps: Step[] = [
+    {
+      label: 'Find the piano',
+      state: phase === 'opening' ? 'active' : video ? (video.found || result ? 'done' : '') : failed && source ? 'failed' : '',
+      detail: video && !video.found && !result ? 'needs your help' : undefined,
+    },
+    {
+      label: 'Read the notes',
+      state: phase === 'reading' ? 'active' : failed && video ? 'failed' : result && !stale ? 'done' : '',
+      detail: phase === 'reading' && pct != null ? `${pct}%` : undefined,
+    },
+  ]
+  if ('url' in input)
+    steps.unshift({
+      label: 'Download the video',
+      state: phase === 'downloading' ? 'active' : source ? 'done' : 'failed',
+      detail: phase === 'downloading' && pct != null ? `${pct}%` : undefined,
+    })
+  const status =
+    phase === 'downloading' ? (stageText ?? 'Downloading from YouTube…') : phase === 'opening' ? 'Looking for the piano…' : phase === 'reading' ? 'Reading the notes from the picture…' : ''
+
+  const listen = () => {
+    if (!audio) return
+    const name = `${(source?.title ?? 'Video').replace(/[\\/:*?"<>|]+/g, ' ')}${audio.name.slice(audio.name.lastIndexOf('.'))}`
+    onListen(new File([audio], name, { type: audio.type }))
+  }
 
   return (
-    <main className="page">
-      <section className="card glass" aria-busy={busy}>
-        <div className="card-head">
-          <div>
-            <h2>Video to MIDI</h2>
-            <p className="muted" style={{ marginTop: 4, wordBreak: 'break-word' }}>
-              {source?.title ?? ('url' in input ? input.url : '')}
-              {video && <span className="faint"> · {fmtTime(video.duration)}</span>}
-            </p>
+    <main className="workspace video-view" aria-busy={busy}>
+      <header className="work-head">
+        <button className="icon-btn" onClick={onBack} aria-label={busy ? 'Cancel and go back' : 'Back to start'} title="Back">
+          <IconBack />
+        </button>
+        <div className="work-title">
+          <h1 title={source?.title}>{source?.title ?? ('url' in input ? input.url : '')}</h1>
+          <div className="meta num">
+            <span>Video to MIDI</span>
+            {video && <span>{fmtTime(video.duration)}</span>}
           </div>
-          <button className="btn btn-secondary" onClick={onBack}>
-            <IconBack /> {busy ? 'Cancel' : 'Back'}
-          </button>
         </div>
+      </header>
 
+      <div className="video-stage" ref={stage}>
         {video ? (
-          <canvas
-            ref={canvas}
-            className="video-preview"
-            onPointerDown={onDown}
-            onPointerMove={onMove}
-            onPointerUp={() => (drag.current = null)}
-            aria-label="A picture from the video with guide lines on the piano"
-          />
+          <div className={`video-frame ${busy ? 'busy' : ''}`} style={{ width: video.width * k, height: video.height * k }}>
+            <canvas ref={canvas} role="img" aria-label="A picture from the video, with a red line on every black key and a blue line on every white key" />
+            {kb && EDGES.map(guide)}
+          </div>
         ) : (
-          <div className="video-preview empty-preview">
-            <span className="muted">{phase === 'downloading' ? 'Getting the video…' : error ? 'No picture' : 'Looking for the piano…'}</span>
-          </div>
-        )}
-
-        {kb && (
-          <>
-            <p className="muted" style={{ marginTop: 'var(--s2)' }}>
-              Piano from <b>{noteName(kb.first)}</b> to <b>{noteName(kb.last)}</b>, {kb.last - kb.first + 1} keys. Red lines belong on black keys,
-              blue lines on white keys.
-            </p>
-            <div className="video-controls">
-              <label>
-                First white key{' '}
-                <select
-                  value={kb.first}
-                  disabled={busy}
-                  onChange={(e) => {
-                    const first = Number(e.target.value)
-                    if (kb.last - first >= 12) changeKb({ ...kb, first })
-                  }}
-                >
-                  {WHITE_KEYS.map((m) => (
-                    <option key={m} value={m}>
-                      {noteName(m)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Last white key{' '}
-                <select
-                  value={kb.last}
-                  disabled={busy}
-                  onChange={(e) => {
-                    const last = Number(e.target.value)
-                    if (last - kb.first >= 12) changeKb({ ...kb, last })
-                  }}
-                >
-                  {WHITE_KEYS.map((m) => (
-                    <option key={m} value={m}>
-                      {noteName(m)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button className="btn btn-secondary" disabled={busy} onClick={() => octave(-1)}>
-                Octave lower
-              </button>
-              <button className="btn btn-secondary" disabled={busy} onClick={() => octave(1)}>
-                Octave higher
-              </button>
-            </div>
-            <p className="field-help">
-              Lines in the wrong place? Drag the yellow lines to the left, right and top of the piano and to the bottom of the black keys, then read
-              the notes again. Wrong octave? The notes move along right away.
-            </p>
-          </>
-        )}
-
-        {busy && (
-          <div style={{ marginTop: 'var(--s3)' }}>
-            <div className="progress-top num">
-              <span>
-                {phase === 'downloading' ? (stageText ?? 'Downloading from YouTube…') : phase === 'opening' ? 'Looking for the piano…' : 'Reading the notes from the picture…'}
-              </span>
-              <span>{pct != null && `${pct}%`}</span>
-            </div>
-            <div className={`bar ${pct == null ? 'indeterminate' : ''}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined}>
-              <div style={{ width: `${pct ?? 30}%` }} />
-            </div>
-          </div>
-        )}
-
-        {hint && !error && <p className="notice">{hint}</p>}
-        {error && (
-          <p className="notice err" role="alert" style={{ whiteSpace: 'pre-line' }}>
-            {error}
-          </p>
-        )}
-        {result && !busy && (
-          <p className={`notice ${stale ? '' : 'ok'}`}>
-            {stale ? (
-              "The lines changed. Press 'Read the notes again' to use them."
+          <div className="video-blank">
+            {busy ? (
+              <>
+                <span className="spinner" aria-hidden />
+                <strong>{status}</strong>
+                <span className="muted">{phase === 'downloading' ? 'The video is saved on this PC.' : 'This takes a few seconds.'}</span>
+              </>
             ) : (
               <>
-                <b>{result.notes.length} notes</b>
-                {hands > 1 ? ' in two hands (by colour)' : ''}, read from the {result.method}.
-                {result.method.startsWith('falling notes +') && ` Both ways of reading agree on ${Math.round(result.agreement * 100)}%.`}
-                {!result.method.startsWith('falling notes +') && result.agreement > 0 && ' This video is harder to read, so listen to it before you learn it.'}
+                <strong>The video could not be opened</strong>
+                <p className="video-error" role="alert">
+                  {error}
+                </p>
+                <button className="btn btn-secondary" onClick={onRetry}>
+                  Try again
+                </button>
               </>
             )}
-          </p>
+          </div>
         )}
+      </div>
 
-        <div className="actions">
-          <button
-            className="btn btn-ghost"
-            disabled={busy || !audio}
-            title={audio === null ? 'This video has no sound' : 'Turn the sound of the video into notes with the piano model'}
-            onClick={() => audio && onListen(new File([audio], `${(source?.title ?? 'Video').replace(/[\\/:*?"<>|]+/g, ' ')}${audio.name.slice(audio.name.lastIndexOf('.'))}`, { type: audio.type }))}
-          >
-            {audio === undefined ? 'Getting the sound…' : audio ? 'Use the sound instead' : 'No sound in this video'}
-          </button>
-          {kb && (
-            <button className={`btn ${result && !stale ? 'btn-secondary' : 'btn-primary'}`} disabled={busy} onClick={() => read(kb)}>
-              {result ? 'Read the notes again' : 'Read the notes'}
-            </button>
+      <aside className="side" aria-label="Reading the video">
+        <div className="side-scroll">
+          <section className="panel">
+            <ol className="stages">
+              {steps.map((s) => (
+                <li key={s.label} className={`stage ${s.state}`}>
+                  <span className="mark">{s.state === 'done' ? <IconCheck size={12} /> : s.state === 'failed' ? <IconX size={12} /> : null}</span>
+                  <span>{s.label}</span>
+                  <span className="stage-detail num">{s.detail}</span>
+                </li>
+              ))}
+            </ol>
+            {busy && (
+              <div className="reading">
+                <div className={`bar ${pct == null ? 'indeterminate' : ''}`} role="progressbar" aria-label={status} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined}>
+                  <div style={{ width: `${pct ?? 30}%` }} />
+                </div>
+                <p className="kb-note" role="status">
+                  {status}
+                </p>
+              </div>
+            )}
+            {hint && !error && <p className="notice">{hint}</p>}
+            {error && video && (
+              <p className="notice err" role="alert">
+                {error}
+              </p>
+            )}
+          </section>
+
+          {result && !busy && !stale && (
+            <section className="panel" aria-labelledby="found-h">
+              <h3 id="found-h" className="num">
+                {result.notes.length} notes{hands > 1 ? ' in two hands' : ''}
+              </h3>
+              {both ? (
+                <>
+                  <div className="ctl-label">
+                    <span>Agreement</span>
+                    <span className="num">{agreement}%</span>
+                  </div>
+                  <div className="bar agree" role="img" aria-label={`Agreement ${agreement}%`}>
+                    <div style={{ width: `${agreement}%` }} />
+                  </div>
+                  <p className="kb-note">
+                    ezpiano reads the video twice: once from the falling bars, once from the keys lighting up. Agreement is the share of notes that both
+                    readings found. The rest is worked out from the two together, so give it a listen first.
+                  </p>
+                </>
+              ) : (
+                <p className="kb-note">
+                  Read from the {result.method} only.
+                  {result.agreement > 0
+                    ? ` The falling bars and the lit keys agreed on just ${agreement}%, so this video is harder to read. Listen to it before you learn it.`
+                    : ' There was no second reading to check it against, so listen to it before you learn it.'}
+                </p>
+              )}
+            </section>
           )}
-          {result && (
-            <button className="btn btn-primary" disabled={busy || stale} onClick={practise}>
-              Practise it
-            </button>
+
+          {kb && (
+            <section className="panel" aria-labelledby="lines-h">
+              <h3 id="lines-h">Guide lines</h3>
+              <p className="kb-note">Drag the yellow lines until they fit the piano. Arrow keys move a selected line too.</p>
+              <div className="legend">
+                <span>
+                  <i className="swatch black-key" />
+                  on black keys
+                </span>
+                <span>
+                  <i className="swatch white-key" />
+                  on white keys
+                </span>
+              </div>
+              <div className="key-range">
+                <label>
+                  First key
+                  <select value={kb.first} disabled={busy} onChange={(e) => changeKb({ ...kb, first: Number(e.target.value) })}>
+                    {WHITE_KEYS.filter((m) => m <= kb.last - 12 || m === kb.first).map((m) => (
+                      <option key={m} value={m}>
+                        {noteName(m)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Last key
+                  <select value={kb.last} disabled={busy} onChange={(e) => changeKb({ ...kb, last: Number(e.target.value) })}>
+                    {WHITE_KEYS.filter((m) => m >= kb.first + 12 || m === kb.last).map((m) => (
+                      <option key={m} value={m}>
+                        {noteName(m)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <span className="kb-note num">{kb.last - kb.first + 1} keys</span>
+              </div>
+              <div className="ctl">
+                <span className="ctl-label">Sounds too high or too low?</span>
+                <div className="ctl-row">
+                  <button className="btn btn-secondary btn-sm" disabled={busy || kb.first - 12 < 0} onClick={() => octave(-1)}>
+                    Octave lower
+                  </button>
+                  <button className="btn btn-secondary btn-sm" disabled={busy || kb.last + 12 > 127} onClick={() => octave(1)}>
+                    Octave higher
+                  </button>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {video && (
+            <section className="panel" aria-labelledby="sound-h">
+              <h3 id="sound-h">Not a falling-notes video?</h3>
+              <p className="kb-note">
+                {audio === null ? 'This video has no sound, so only the picture can be read.' : 'The piano model can listen to its sound instead.'}
+              </p>
+              {audio !== null && (
+                <button className="btn btn-secondary btn-sm" disabled={busy || !audio} onClick={listen}>
+                  {audio === undefined ? 'Getting the sound…' : 'Use the sound'}
+                </button>
+              )}
+            </section>
           )}
         </div>
-      </section>
+
+        {kb && (
+          <div className="side-actions">
+            {stale && !busy && <p className="kb-note">The lines changed. Read the notes again to use them.</p>}
+            <button className={`btn ${result && !stale ? 'btn-secondary' : 'btn-primary'}`} disabled={busy} onClick={() => read(kb)}>
+              {result ? 'Read again' : 'Read the notes'}
+            </button>
+            {result && (
+              <button className={`btn ${stale ? 'btn-secondary' : 'btn-primary'}`} disabled={busy || stale || !result.notes.length} onClick={practise}>
+                Practise it
+              </button>
+            )}
+          </div>
+        )}
+      </aside>
     </main>
   )
 }

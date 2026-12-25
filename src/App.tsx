@@ -9,6 +9,9 @@ import { midi } from './lib/midi'
 import { desktop, type UpdateState, type VideoSource } from './lib/desktop'
 import { keepAwake } from './lib/wakeLock'
 import { installComputerKeys } from './practice/keys'
+import { About } from './ui/About'
+import { IconHelp } from './ui/icons'
+import { SOURCE_LABEL } from './ui/source'
 import { useMidiStatus } from './ui/KeyboardPanel'
 import { Home } from './ui/Home'
 import { ProgressCard } from './ui/ProgressCard'
@@ -30,13 +33,16 @@ interface Song {
   progress: Record<string, number>
 }
 
+/** A short message at the bottom of the window, with one optional thing to do about it. */
+export type ShowToast = (text: string, action?: { label: string; run: () => void }) => void
+
 type Screen =
   | { kind: 'home' }
   | { kind: 'settings'; file: File }
   | { kind: 'rearrange'; song: Song }
   | { kind: 'progress'; file: File; settings: ConvertSettings }
   | { kind: 'result'; song: Song; result: Result }
-  | { kind: 'video'; input: VideoInput }
+  | { kind: 'video'; input: VideoInput; attempt?: number }
 
 const titleOf = (fileName: string) => fileName.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim() || 'Untitled'
 
@@ -67,7 +73,9 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>({ kind: 'home' })
   const [progress, setProgress] = useState<Progress | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [toast, setToast] = useState<string | null>(null)
+  const [toast, showToast] = useState<{ text: string; action?: { label: string; run: () => void } } | null>(null)
+  const setToast = useCallback<ShowToast>((text, action) => showToast({ text, action }), [])
+  const [about, setAbout] = useState(false)
   const abort = useRef<AbortController | null>(null)
   const [preview, setPreview] = useState<{ notes: Float32Array[]; duration: number }>({ notes: [], duration: 0 })
   const midiStatus = useMidiStatus()
@@ -81,6 +89,15 @@ export default function App() {
   }, [])
 
   useEffect(() => installComputerKeys(), [])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'F1') return
+      e.preventDefault()
+      setAbout(true)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   // load the model and decode the file while the user is choosing settings
   useEffect(() => {
     if (screen.kind === 'settings') prewarm(screen.file, loadSettings().engine)
@@ -91,7 +108,7 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return
-    const id = setTimeout(() => setToast(null), 3500)
+    const id = setTimeout(() => showToast(null), toast.action ? 8000 : 3500)
     return () => clearTimeout(id)
   }, [toast])
 
@@ -202,48 +219,53 @@ export default function App() {
     download(buildResult(raw, fit(r.settings), r.title, cacheOf(r.engine, raw), profile.file).midi, midiFileName(`${r.title}.mid`, profile.short))
   }
 
-  const engineLabel = (e: EngineKind) => (e === 'piano' ? 'Piano model' : e === 'video' ? 'Read from the video' : 'Basic Pitch')
-
   return (
     <div className="app">
-      {update?.state === 'ready' && (
-        <div className="update-banner" role="status">
-          <span>ezpiano {update.version} is ready.</span>
-          <button className="btn btn-secondary" onClick={() => void desktop?.installUpdate()}>
-            Restart to update
-          </button>
-        </div>
-      )}
       <header className="topbar">
         <div className="brand">
-          ezpiano <small>recordings you can play</small>
-          {version && <span className="version">v{version}{update?.state === 'downloading' ? ` · updating ${update.percent}%` : ''}</span>}
+          <img src="/icon.svg" alt="" width={20} height={20} />
+          ezpiano
         </div>
-        {midiStatus.supported && (
-          <button
-            className="status-pill"
-            aria-live="polite"
-            onClick={() => !midiStatus.output && midi.connect()}
-            title={midiStatus.output ? `${midiStatus.output.name} (${profile.name})` : 'Connect a keyboard over USB'}
-          >
-            <span className={`dot ${midiStatus.output ? 'ok' : ''}`} />
-            {midiStatus.output ? profile.name : midiStatus.state === 'asking' ? 'Connecting…' : 'Connect keyboard'}
+        <div className="topbar-end">
+          {update?.state === 'downloading' && <span className="update-note num">Downloading update, {update.percent}%</span>}
+          {update?.state === 'ready' && screen.kind !== 'progress' && (
+            <button className="update-pill" onClick={() => void desktop?.installUpdate()} title={`ezpiano ${update.version} is ready. It also installs by itself when you close the app.`}>
+              <span className="sr-only">ezpiano {update.version} is ready.</span> Restart to update
+            </button>
+          )}
+          {midiStatus.supported && (
+            <button
+              className="status-pill"
+              aria-live="polite"
+              onClick={() => !midiStatus.output && midi.connect()}
+              title={midiStatus.output ? `${midiStatus.output.name} (${profile.name})` : 'Connect a keyboard over USB'}
+            >
+              <span className={`dot ${midiStatus.output ? 'ok' : ''}`} />
+              {midiStatus.output ? profile.name : midiStatus.state === 'asking' ? 'Connecting…' : 'Connect keyboard'}
+            </button>
+          )}
+          <button className="icon-btn sm" onClick={() => setAbout(true)} aria-label="About and shortcuts" title="About and shortcuts (F1)">
+            <IconHelp />
           </button>
-        )}
+        </div>
       </header>
 
+      <div className="content">
       {screen.kind === 'home' && (
         <Home
           onFile={(file) => setScreen({ kind: 'settings', file })}
           onOpen={openRecent}
           onDownload={downloadRecent}
+          onToast={setToast}
           onVideo={desktop ? (input) => setScreen({ kind: 'video', input }) : undefined}
         />
       )}
 
       {screen.kind === 'video' && (
         <VideoView
+          key={screen.attempt ?? 0}
           input={screen.input}
+          onRetry={() => setScreen({ ...screen, attempt: (screen.attempt ?? 0) + 1 })}
           onBack={() => setScreen({ kind: 'home' })}
           onListen={(file) => setScreen({ kind: 'settings', file })}
           onDone={(r) => void videoDone(r)}
@@ -297,7 +319,7 @@ export default function App() {
           key={screen.song.id}
           title={screen.song.title}
           arrangement={screen.result.arrangement}
-          engineLabel={engineLabel(screen.song.engine)}
+          engineLabel={SOURCE_LABEL[screen.song.engine]}
           onBack={() => setScreen({ kind: 'home' })}
           onEdit={() => setScreen({ kind: 'rearrange', song: screen.song })}
           onDownload={() => download(screen.result.midi, midiFileName(`${screen.song.title}.mid`, profile.short))}
@@ -327,9 +349,24 @@ export default function App() {
         />
       )}
 
+      </div>
+
+      {about && <About version={version} update={update} onClose={() => setAbout(false)} />}
+
       {toast && (
         <div className="toast" role="status">
-          {toast}
+          {toast.text}
+          {toast.action && (
+            <button
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                toast.action?.run()
+                showToast(null)
+              }}
+            >
+              {toast.action.label}
+            </button>
+          )}
         </div>
       )}
     </div>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { desktop } from '../lib/desktop'
 import { PROFILES } from '../lib/keyboards'
 import { midi, midiSupported, type MidiStatus } from '../lib/midi'
 import { Toggle } from './controls'
@@ -56,7 +57,7 @@ export function KeyboardPanel({ onChange }: { onChange?: () => void }) {
   const connected = !!s.output
   const lights = !!s.profile.lights
   return (
-    <section className="panel glass" aria-labelledby="kb-h">
+    <section className="panel" aria-labelledby="kb-h">
       <h3 id="kb-h">Keyboard</h3>
       <p className="kb-note status-line">
         <span className={`dot ${connected ? 'ok' : s.state === 'denied' ? 'warn' : ''}`} />
@@ -66,7 +67,7 @@ export function KeyboardPanel({ onChange }: { onChange?: () => void }) {
             : s.state === 'asking'
               ? 'Waiting for permission…'
               : s.state === 'denied'
-                ? 'MIDI access was blocked in the browser'
+                ? desktop ? 'Windows did not allow access to MIDI' : 'MIDI access was blocked in the browser'
                 : s.state === 'ready'
                   ? 'No keyboard found. Check the USB cable.'
                   : 'Not connected'}
@@ -79,7 +80,7 @@ export function KeyboardPanel({ onChange }: { onChange?: () => void }) {
             Connect keyboard
           </button>
           <p className="kb-note" style={{ marginTop: 8 }}>
-            Plug the keyboard in with a USB cable, then connect. The browser asks for permission once.
+            Plug the keyboard in with a USB cable, then connect.{desktop ? '' : ' The browser asks for permission once.'}
           </p>
         </>
       ) : (

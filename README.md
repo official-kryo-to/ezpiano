@@ -30,24 +30,24 @@ so every note, its exact timing and its hand (from the bar colour) come straight
    (saved to this PC with [yt-dlp](https://github.com/yt-dlp/yt-dlp), which ezpiano fetches on first use and keeps
    up to date).
 2. ezpiano finds the piano in the picture and draws guide lines on it: red on black keys, blue on white keys,
-   yellow around the keyboard. Lines off? Drag the yellow ones, fix the first / last key or the octave, and press
-   **Read the notes again**.
+   yellow around the keyboard. Lines off? Drag the yellow ones (or select one and use the arrow keys), fix the first /
+   last key or the octave, and press **Read again**.
 3. The notes are read twice, from the **falling bars** (stacked over all frames, which gives timing finer than
    the frame rate) and from the **lit keys**, and the two readings are combined. ezpiano says how well they agree.
 4. **Practise it** opens the usual practice screen, set to *Original* and *Full* so you get the video's notes in
    the video's hands. Easy / Medium, Melody / Chords, transpose and the keyboard range all work as for recordings.
    The video's sound is kept, so **Sound: Recording** plays the real song while you practise.
-5. **Use the sound instead** sends the video's sound through the audio model, for videos without falling notes.
+5. **Use the sound** sends the video's sound through the audio model, for videos without falling notes.
 
 The reader is `video/detector.py` (Python, NumPy, PyAV), bundled as `pianovideo.exe` and run by the app in the
 background (`video/pianovideo.py serve`, JSON lines on stdin / stdout).
 
 ## How to use it
 
-1. Drop an audio file (MP3, WAV, M4A, FLAC or a recording), or choose one. No file?
-   - **Find a song and let ezpiano listen**: search opens in your browser; press **Listen to this computer**
-     and play the song there. ezpiano records what the PC plays, in real time, on this PC only.
-   - **Record with the microphone**: play the song on a speaker nearby, or play it yourself.
+1. Drop an audio file (MP3, WAV, M4A, FLAC or a recording) anywhere in the window, or press **Choose audio**. No file?
+   - **Looking for a song?** opens a search in your browser. Press **This PC** and play the song there: ezpiano
+     records what the PC plays, in real time, on this PC only.
+   - **Microphone**: play the song on a speaker nearby, or play it yourself.
    - A falling-notes video? See [Video to MIDI](#video-to-midi-by-the-picture).
 2. Pick the settings and press **Convert**:
    - **Output**: Melody only / Melody + simple chords (default) / Full transcription
@@ -69,7 +69,10 @@ background (`video/pianovideo.py serve`, JSON lines on stdin / stdout).
 
    If a result feels like too much at once, use **Easy** with **Chords**: one tune note at a time and one chord per
    bar. **Full** keeps every note the model heard, which is useful as a reference but busy to learn from.
-5. Converted songs are saved on the device (IndexedDB) under **Recent**. Click a song's title to rename it.
+5. Converted songs are saved on the device (IndexedDB) under **Recent** (the 12 newest), with where each one came
+   from. Click a song's title on the practice screen to rename it.
+
+**F1** (or the **?** button) lists every keyboard shortcut.
 
 Your last settings and keyboard are remembered.
 

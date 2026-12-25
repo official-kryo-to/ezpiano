@@ -15,6 +15,14 @@ export const IconX = P('M6 6l12 12M18 6 6 18')
 export const IconSliders = P('M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4')
 export const IconPlug = P('M9 2v6M15 2v6M7 8h10v4a5 5 0 0 1-10 0V8ZM12 17v5')
 export const IconMusic = P('M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm11-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z')
+export const IconFilm = P('M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM8 4v16M16 4v16M4 9h4M4 15h4M16 9h4M16 15h4')
+export const IconPiano = P('M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM9.3 13v7M14.7 13v7M8 4v9h2.6V4M13.4 4v9H16V4')
+export const IconWave = P('M3 10v4M7 7v10M11 4v16M15 8v8M19 10v4')
+export const IconMic = P('M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM6 11a6 6 0 0 0 12 0M12 17v4')
+export const IconMonitor = P('M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM9 21h6M12 17v4')
+export const IconSearch = P('M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12ZM15.5 15.5 20 20')
+export const IconHelp = P('M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1.9-1.1 1.8M12 16.8v0')
+export const IconPanel = P('M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM15 5v14')
 
 export function IconPlay({ size = 18 }: { size?: number }) {
   return (

@@ -2,6 +2,22 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Recent shows where each song came from (Piano model, Basic Pitch, Read from the video), with search, sorting, and Undo after removing a song.
+- About window with the version, supported keyboards and every shortcut (F1 or the ? button).
+- Shortcuts: speed, hands, Watch / Wait for me, A/B loop, metronome and side panel on the practice screen; Ctrl+O and Ctrl+Shift+O on Home; Esc to go back.
+- Speed buttons next to the play bar, and a button to hide the practice settings.
+- Video to MIDI explains what "agreement" means, shows each step while it reads, and offers Try again when a video cannot be opened.
+
+### Changed
+- The app draws its own title bar, and Home, Video to MIDI and practice fill the window.
+- Home offers Audio to MIDI and Video to MIDI side by side, with Recent next to them. Files can be dropped anywhere in the window.
+- Video to MIDI: the picture is as large as the window allows, and the guide lines are labelled, highlight under the mouse and move with the arrow keys.
+- Practice fits small windows: below 1000 px the settings slide over the notes instead of pushing the play bar off the screen.
+- Space plays and pauses after clicking any button on the practice screen.
+
 ## [1.0.0] - 2026-12-25
 
 ### Added

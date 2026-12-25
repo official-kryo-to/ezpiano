@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { STAGES, type Progress, type StageId } from '../engine/client'
 import type { EngineKind } from '../engine/types'
-import { IconCheck } from './icons'
+import { IconCheck, IconX } from './icons'
 
 interface Props {
   fileName: string
@@ -66,10 +66,10 @@ export function ProgressCard({ fileName, progress, engine, error, onCancel, prev
 
   return (
     <main className="page">
-      <section className="card glass" aria-busy={!error}>
+      <section className="card" aria-busy={!error}>
         <div className="card-head">
           <div>
-            <h2>Converting</h2>
+            <h2>{error ? 'That did not work' : 'Converting'}</h2>
             <p className="muted" style={{ marginTop: 4, wordBreak: 'break-word' }}>{fileName}</p>
           </div>
           <button className="btn btn-secondary" onClick={onCancel}>
@@ -91,8 +91,8 @@ export function ProgressCard({ fileName, progress, engine, error, onCancel, prev
           {stages.map((s, i) => {
             const state = i < idx ? 'done' : i === idx ? 'active' : ''
             return (
-              <li key={s.id} className={`stage ${error && i === idx ? '' : state}`}>
-                <span className="mark">{state === 'done' && <IconCheck size={12} />}</span>
+              <li key={s.id} className={`stage ${error && i === idx ? 'failed' : state}`}>
+                <span className="mark">{state === 'done' ? <IconCheck size={12} /> : error && i === idx ? <IconX size={12} /> : null}</span>
                 <span>{s.label}</span>
                 <span className="stage-detail num">{i === idx && progress?.detail}</span>
               </li>

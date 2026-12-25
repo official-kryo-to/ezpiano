@@ -6,9 +6,9 @@ import { midi } from '../lib/midi'
 import { keepAwake } from '../lib/wakeLock'
 import { keys } from '../practice/keys'
 import { Player, type HandSel, type Mode } from '../practice/player'
-import { Segmented, Toggle, fmtTime } from './controls'
+import { Segmented, Toggle, dialogOpen, fmtTime, useEscape } from './controls'
 import { FallingNotes } from './FallingNotes'
-import { IconBack, IconDownload, IconPause, IconPlay, IconRestart, IconSliders } from './icons'
+import { IconBack, IconDownload, IconPanel, IconPause, IconPlay, IconRestart, IconSliders } from './icons'
 import { Keyboard, type KeyMarks } from './Keyboard'
 import { noteName } from './keyLayout'
 import { KeyboardPanel, useMidiStatus } from './KeyboardPanel'
@@ -32,6 +32,8 @@ interface Props {
 }
 
 const DONE = 0.9
+/** Below this width the settings slide over the notes instead of sitting beside them. */
+const WIDE = '(min-width: 1000px)'
 
 export function ResultView({ title, arrangement, engineLabel, onBack, onDownload, onEdit, settings, onArrange, onRename, audio: recording, progress, onProgress }: Props) {
   const [editing, setEditing] = useState(false)
@@ -44,6 +46,18 @@ export function ResultView({ title, arrangement, engineLabel, onBack, onDownload
   const [volume, setVolume] = useState(midi.prefs.volume)
   const [loopA, setLoopA] = useState<number | null>(null)
   const status = useMidiStatus()
+  const [wide, setWide] = useState(() => matchMedia(WIDE).matches)
+  const [panel, setPanel] = useState(wide)
+  useEffect(() => {
+    const q = matchMedia(WIDE)
+    const onChange = () => {
+      setWide(q.matches)
+      setPanel(q.matches)
+    }
+    q.addEventListener('change', onChange)
+    return () => q.removeEventListener('change', onChange)
+  }, [])
+  useEscape(() => setPanel(false), panel && !wide)
   const { low, high } = status.profile
   const scrubRef = useRef<HTMLInputElement>(null)
   const timeRef = useRef<HTMLSpanElement>(null)
@@ -183,25 +197,12 @@ export function ResultView({ title, arrangement, engineLabel, onBack, onDownload
     return () => cancelAnimationFrame(raf)
   }, [player, arrangement.duration])
 
-  // space: play/pause, arrows: seek
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName
-      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'BUTTON' || tag === 'TEXTAREA') return
-      if (e.code === 'Space') {
-        e.preventDefault()
-        player.toggle()
-      } else if (e.key === 'ArrowLeft') player.seek(player.t - 5)
-      else if (e.key === 'ArrowRight') player.seek(player.t + 5)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [player])
-
   const rh = arrangement.notes.filter((n) => n.hand === 'R').length
   const lh = arrangement.notes.length - rh
   const loop = player.loop
   const keyInfo = `${keyName(arrangement.key)}${arrangement.transpose ? ` (${arrangement.transpose > 0 ? '+' : ''}${arrangement.transpose})` : ''}`
+
+  const stepSpeed = (dir: number) => player.setSpeed(Math.round((player.speed + dir * 0.05) * 20) / 20)
 
   const loopButton = () => {
     if (loop) {
@@ -214,13 +215,54 @@ export function ResultView({ title, arrangement, engineLabel, onBack, onDownload
     }
   }
 
+  // shortcuts, on keys the computer-keyboard piano does not use (listed in About.tsx)
+  const onKey = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || dialogOpen()) return
+    const el = e.target as HTMLElement
+    const type = el instanceof HTMLInputElement ? el.type : ''
+    if (el.tagName === 'SELECT' || el.tagName === 'TEXTAREA' || (type && type !== 'range' && type !== 'checkbox')) return
+    const slider = type === 'range' && el !== scrubRef.current // its arrow keys move the slider itself
+    const act = (fn: () => void) => {
+      e.preventDefault()
+      fn()
+    }
+    if (e.code === 'Space') {
+      if (el.tagName !== 'BUTTON' && el.tagName !== 'SUMMARY' && type !== 'checkbox' && !e.repeat) act(() => player.toggle())
+    } else if (e.key === 'ArrowLeft') !slider && act(() => player.seek(player.t - 5))
+    else if (e.key === 'ArrowRight') !slider && act(() => player.seek(player.t + 5))
+    else if (e.key === 'ArrowUp') !slider && act(() => stepSpeed(1))
+    else if (e.key === 'ArrowDown') !slider && act(() => stepSpeed(-1))
+    else if (e.key === 'Home') !slider && act(() => player.seek(loop?.a ?? 0))
+    else if (e.repeat) return
+    else if (e.key === '1') player.setHands('R')
+    else if (e.key === '2') player.setHands('L')
+    else if (e.key === '3') player.setHands('both')
+    else if (e.key.toLowerCase() === 'q') player.setMode(player.mode === 'watch' ? 'wait' : 'watch')
+    else if (e.key.toLowerCase() === 'm') player.setMetronome(!player.metronome)
+    else if (e.key.toLowerCase() === 'b') loopButton()
+    else if (e.key.toLowerCase() === 'i') setPanel((p) => !p)
+  }
+  const latestKey = useRef(onKey)
+  latestKey.current = onKey
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => latestKey.current(e)
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [])
+
   return (
-    <div className="result">
-      <header className="result-head">
-        <button className="icon-btn" onClick={onBack} aria-label="Back to start">
+    <div
+      className="workspace result"
+      onClick={(e) => {
+        // after a mouse click the space bar should play the song, not press the same button again
+        if (e.detail > 0) (e.target as HTMLElement).closest<HTMLElement>('button, summary, input[type=checkbox]')?.blur()
+      }}
+    >
+      <header className="work-head">
+        <button className="icon-btn" onClick={onBack} aria-label="Back to start" title="Back">
           <IconBack />
         </button>
-        <div className="result-title">
+        <div className="work-title">
           {editing ? (
             <form
               onSubmit={(e) => {
@@ -230,7 +272,12 @@ export function ResultView({ title, arrangement, engineLabel, onBack, onDownload
                 setEditing(false)
               }}
             >
-              <input className="title-input" name="t" defaultValue={title} autoFocus onBlur={(e) => e.currentTarget.form?.requestSubmit()} aria-label="Song name" />
+              <input className="title-input" name="t" defaultValue={title} autoFocus onBlur={(e) => e.currentTarget.form?.requestSubmit()} onKeyDown={(e) => {
+                  if (e.key !== 'Escape') return
+                  e.preventDefault()
+                  e.currentTarget.value = title
+                  setEditing(false)
+                }} aria-label="Song name" />
             </form>
           ) : (
             <h1>
@@ -249,11 +296,20 @@ export function ResultView({ title, arrangement, engineLabel, onBack, onDownload
             <span>{engineLabel}</span>
           </div>
         </div>
-        <button className="btn btn-secondary" onClick={onEdit}>
-          <IconSliders /> Arrangement
+        <button className="btn btn-secondary compact" onClick={onEdit} aria-label="Arrangement settings" title="Transpose, rhythm and keyboard">
+          <IconSliders /> <span>Arrangement</span>
         </button>
-        <button className="btn btn-primary" onClick={onDownload}>
-          <IconDownload /> Download .mid
+        <button className="btn btn-primary compact" onClick={onDownload} aria-label="Download .mid" title="Download .mid">
+          <IconDownload /> <span>Download .mid</span>
+        </button>
+        <button
+          className={`icon-btn ${panel ? 'on' : ''}`}
+          onClick={() => setPanel(!panel)}
+          aria-pressed={panel}
+          aria-label="Practice settings"
+          title={`${panel ? 'Hide' : 'Show'} practice settings (I)`}
+        >
+          <IconPanel />
         </button>
       </header>
 
@@ -347,95 +403,23 @@ export function ResultView({ title, arrangement, engineLabel, onBack, onDownload
               0:00
             </span>
           </div>
+          <div className="speed" role="group" aria-label="Speed">
+            <button className="icon-btn sm" aria-label="Slower" title="Slower (↓)" disabled={player.speed <= 0.25} onClick={() => stepSpeed(-1)}>
+              −
+            </button>
+            <output className="num" title="Speed">
+              {Math.round(player.speed * 100)}%
+            </output>
+            <button className="icon-btn sm" aria-label="Faster" title="Faster (↑)" disabled={player.speed >= 1.5} onClick={() => stepSpeed(1)}>
+              +
+            </button>
+          </div>
         </div>
       </div>
 
-      <aside className="side" aria-label="Practice settings">
-        <section className="panel glass" aria-labelledby="ar-h">
-          <h3 id="ar-h">Arrangement</h3>
-          <div className="ctl">
-            <span className="ctl-label">Difficulty</span>
-            <Segmented<Difficulty>
-              label="Difficulty"
-              full
-              value={settings.difficulty}
-              onChange={(d) => onArrange({ difficulty: d })}
-              options={[
-                { value: 'easy', label: 'Easy' },
-                { value: 'medium', label: 'Medium' },
-                { value: 'original', label: 'Original' },
-              ]}
-            />
-          </div>
-          <div className="ctl">
-            <span className="ctl-label">Output</span>
-            <Segmented<OutputMode>
-              label="Output"
-              full
-              value={settings.output}
-              onChange={(o) => onArrange({ output: o })}
-              options={[
-                { value: 'melody', label: 'Melody' },
-                { value: 'chords', label: 'Chords' },
-                { value: 'full', label: 'Full' },
-              ]}
-            />
-          </div>
-          <details className="fix">
-            <summary>Rhythm looks off?</summary>
-            <div className="ctl">
-              <span className="ctl-label">Count the beat</span>
-              <Segmented<'0.5' | '1' | '2'>
-                label="Count the beat"
-                full
-                value={String(settings.tempoScale ?? 1) as '0.5' | '1' | '2'}
-                onChange={(v) => onArrange({ tempoScale: Number(v) as 0.5 | 1 | 2, barShift: 0 })}
-                options={[
-                  { value: '0.5', label: 'Half speed' },
-                  { value: '1', label: 'As found' },
-                  { value: '2', label: 'Double' },
-                ]}
-              />
-            </div>
-            <div className="ctl">
-              <span className="ctl-label">Beats in a bar</span>
-              <Segmented<'4' | '3'>
-                label="Beats in a bar"
-                full
-                value={String(settings.beatsPerBar ?? 4) as '4' | '3'}
-                onChange={(v) => onArrange({ beatsPerBar: Number(v) as 3 | 4, barShift: 0 })}
-                options={[
-                  { value: '4', label: '4' },
-                  { value: '3', label: '3 (waltz)' },
-                ]}
-              />
-            </div>
-            <div className="ctl">
-              <span className="ctl-label">
-                <span>Bar line</span>
-                <span className="num faint">{(settings.barShift ?? 0) === 0 ? 'as found' : `${settings.barShift} beat${settings.barShift === 1 ? '' : 's'} later`}</span>
-              </span>
-              <div className="ctl-row">
-                <button
-                  className="btn btn-secondary"
-                  onClick={() => onArrange({ barShift: ((settings.barShift ?? 0) + 1) % (settings.beatsPerBar ?? 4) })}
-                >
-                  Move one beat later
-                </button>
-              </div>
-            </div>
-            <p className="kb-note">
-              {Math.round(arrangement.grid.bpm)} BPM{arrangement.feel === 'triplet' ? ', triplet feel' : ''}. Turn on the metronome to check: the high click should land on beat 1.
-            </p>
-          </details>
-          {(settings.output === 'full' || settings.difficulty === 'original') && (
-            <p className="kb-note" style={{ marginTop: 8 }}>
-              Too much going on? Easy with Chords gives one tune note at a time and one chord per bar.
-            </p>
-          )}
-        </section>
-
-        <section className="panel glass" aria-labelledby="pr-h">
+      <aside className="side" aria-label="Practice settings" hidden={!panel}>
+        <div className="side-scroll">
+        <section className="panel" aria-labelledby="pr-h">
           <h3 id="pr-h">Practice</h3>
           <div className="ctl">
             <span className="ctl-label">Mode</span>
@@ -557,8 +541,92 @@ export function ResultView({ title, arrangement, engineLabel, onBack, onDownload
               ? 'The song stops at each highlighted chord and goes on when you play it. Playing a little early is fine. '
               : ''}
             {player.hands !== 'both' ? 'The other hand plays from this device. ' : ''}
-            {status.output ? '' : 'Space plays and pauses. Without a keyboard, play on screen or with the A W S E D F G keys (Z / X change octave).'}
+            {status.output ? '' : 'No keyboard? Click the keys, or play with A W S E D F G (Z / X change octave). F1 lists all shortcuts.'}
           </p>
+        </section>
+
+        <section className="panel" aria-labelledby="ar-h">
+          <h3 id="ar-h">Arrangement</h3>
+          <div className="ctl">
+            <span className="ctl-label">Difficulty</span>
+            <Segmented<Difficulty>
+              label="Difficulty"
+              full
+              value={settings.difficulty}
+              onChange={(d) => onArrange({ difficulty: d })}
+              options={[
+                { value: 'easy', label: 'Easy' },
+                { value: 'medium', label: 'Medium' },
+                { value: 'original', label: 'Original' },
+              ]}
+            />
+          </div>
+          <div className="ctl">
+            <span className="ctl-label">Output</span>
+            <Segmented<OutputMode>
+              label="Output"
+              full
+              value={settings.output}
+              onChange={(o) => onArrange({ output: o })}
+              options={[
+                { value: 'melody', label: 'Melody' },
+                { value: 'chords', label: 'Chords' },
+                { value: 'full', label: 'Full' },
+              ]}
+            />
+          </div>
+          <details className="fix">
+            <summary>Rhythm looks off?</summary>
+            <div className="ctl">
+              <span className="ctl-label">Count the beat</span>
+              <Segmented<'0.5' | '1' | '2'>
+                label="Count the beat"
+                full
+                value={String(settings.tempoScale ?? 1) as '0.5' | '1' | '2'}
+                onChange={(v) => onArrange({ tempoScale: Number(v) as 0.5 | 1 | 2, barShift: 0 })}
+                options={[
+                  { value: '0.5', label: 'Half speed' },
+                  { value: '1', label: 'As found' },
+                  { value: '2', label: 'Double' },
+                ]}
+              />
+            </div>
+            <div className="ctl">
+              <span className="ctl-label">Beats in a bar</span>
+              <Segmented<'4' | '3'>
+                label="Beats in a bar"
+                full
+                value={String(settings.beatsPerBar ?? 4) as '4' | '3'}
+                onChange={(v) => onArrange({ beatsPerBar: Number(v) as 3 | 4, barShift: 0 })}
+                options={[
+                  { value: '4', label: '4' },
+                  { value: '3', label: '3 (waltz)' },
+                ]}
+              />
+            </div>
+            <div className="ctl">
+              <span className="ctl-label">
+                <span>Bar line</span>
+                <span className="num faint">{(settings.barShift ?? 0) === 0 ? 'as found' : `${settings.barShift} beat${settings.barShift === 1 ? '' : 's'} later`}</span>
+              </span>
+              <div className="ctl-row">
+                <button
+                  className="btn btn-secondary"
+                  onClick={() => onArrange({ barShift: ((settings.barShift ?? 0) + 1) % (settings.beatsPerBar ?? 4) })}
+                >
+                  Move one beat later
+                </button>
+              </div>
+            </div>
+            <p className="kb-note">
+              {Math.round(arrangement.grid.bpm)} BPM{arrangement.feel === 'triplet' ? ', triplet feel' : ''}. Turn on the metronome to check: the high click should land on beat 1.
+            </p>
+          </details>
+          {(settings.output === 'full' || settings.difficulty === 'original') && (
+            <p className="kb-note" style={{ marginTop: 8 }}>
+              Too much going on? Easy with Chords gives one tune note at a time and one chord per bar.
+            </p>
+          )}
         </section>
 
         <KeyboardPanel
@@ -567,6 +635,7 @@ export function ResultView({ title, arrangement, engineLabel, onBack, onDownload
             if (player.playing) player.seek(player.t)
           }}
         />
+        </div>
       </aside>
     </div>
   )
